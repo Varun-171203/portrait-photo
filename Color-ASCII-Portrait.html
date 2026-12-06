@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+<title>Color ASCII Portrait</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: #000; overflow: hidden;
+    font-family: ui-monospace, "DejaVu Sans Mono", Consolas, monospace;
+    color: #fff; -webkit-tap-highlight-color: transparent;
+  }
+  #wallpaper {
+    display: none; width: 100vw; height: 100dvh; background: #000;
+    touch-action: none;
+  }
+  /* ---------- Start screen (no demo image) ---------- */
+  #startScreen {
+    min-height: 100dvh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px;
+    padding: 24px; text-align: center;
+  }
+  #startScreen h1 { font-size: clamp(26px, 6vw, 44px); margin: 0; letter-spacing: 1px; }
+  #startScreen p { color: #aaa; margin: 0; font-size: clamp(13px, 3.5vw, 16px); max-width: 540px; line-height: 1.6; }
+  .addBtn {
+    background: #fff; color: #000; border: none; border-radius: 999px;
+    padding: 16px 34px; font: inherit; font-size: 17px; font-weight: bold;
+    cursor: pointer; box-shadow: 0 0 24px rgba(255,255,255,.25);
+  }
+  .addBtn:active { transform: scale(.97); }
+  .dropHint { color: #777; font-size: 12px; }
+  #startScreen.dragging { outline: 2px dashed #fff; outline-offset: -14px; }
+
+  /* ---------- Controls (after photo loads) ---------- */
+  .hud {
+    display: none; position: fixed; left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    flex-direction: column; align-items: center; gap: 8px;
+    width: min(96vw, 680px); z-index: 20; pointer-events: none;
+  }
+  .hud > * { pointer-events: auto; }
+  .panel {
+    display: none; width: 100%; padding: 12px 14px;
+    background: rgba(14, 14, 18, 0.9); border: 1px solid #333;
+    border-radius: 16px; backdrop-filter: blur(10px);
+    gap: 10px; flex-direction: column; font-size: 12px;
+  }
+  .panel.open { display: flex; }
+  .row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap;
+  }
+  .field {
+    display: flex; align-items: center; gap: 8px; flex: 1 1 200px;
+  }
+  .field label { color: #bbb; white-space: nowrap; min-width: 84px; }
+  .field input[type="range"] { flex: 1; accent-color: #fff; min-width: 90px; }
+  .val { color: #fff; min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    background: #1b1b20; color: #bbb; border: 1px solid #383842;
+    border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 11px;
+    cursor: pointer;
+  }
+  .pill.active { background: #fff; color: #000; border-color: #fff; font-weight: bold; }
+  .check {
+    display: inline-flex; align-items: center; gap: 6px; color: #ccc; cursor: pointer;
+  }
+  .check input { accent-color: #fff; }
+  .controls {
+    display: flex; gap: 7px; align-items: center; flex-wrap: wrap;
+    justify-content: center; width: 100%;
+  }
+  .btn {
+    background: rgba(17,17,20,.88); color: #fff; border: 1px solid #444;
+    border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 12px;
+    cursor: pointer; backdrop-filter: blur(6px);
+  }
+  .btn:hover { border-color: #888; }
+  .btn:active { transform: scale(.97); }
+  .btn.active { background: #fff; color: #000; border-color: #fff; font-weight: bold; }
+  .hint { color: #888; font-size: 11px; width: 100%; text-align: center; }
+</style>
+</head>
+<body>
+
+  <!-- Start screen: Add Image first, no demo photo -->
+  <div id="startScreen">
+    <h1>Color ASCII Portrait</h1>
+    <p>Apni photo ko crystal-clear colorful ASCII art me badlo — reel jaisa. High-pixel detail ke saath characters rang me assemble honge.</p>
+    <label class="addBtn">
+      + Add Image
+      <input type="file" id="startInput" accept="image/*" hidden />
+    </label>
+    <span class="dropHint">ya photo yahan drag &amp; drop karo · phone + laptop dono par chalega</span>
+  </div>
+
+  <canvas id="wallpaper" aria-label="Color ASCII portrait"></canvas>
+
+  <div class="hud" id="hud">
+    <div class="panel" id="tunePanel">
+      <div class="row">
+        <div class="field">
+          <label for="colsRange">Detail (Pixels)</label>
+          <input type="range" id="colsRange" min="120" max="420" step="10" value="240" />
+          <span class="val" id="colsVal">240 cols</span>
+        </div>
+        <div class="field">
+          <label for="brightRange">Brightness</label>
+          <input type="range" id="brightRange" min="0.65" max="1.45" step="0.05" value="1.05" />
+          <span class="val" id="brightVal">1.05x</span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="sharpRange">Sharpness</label>
+          <input type="range" id="sharpRange" min="0" max="100" step="5" value="45" />
+          <span class="val" id="sharpVal">45%</span>
+        </div>
+        <div class="pills" id="modePills">
+          <button type="button" class="pill active" data-mode="detailed">Detailed</button>
+          <button type="button" class="pill" data-mode="classic">Classic</button>
+          <button type="button" class="pill" data-mode="blocks">HD Blocks</button>
+          <button type="button" class="pill" data-mode="bw">B&amp;W</button>
+        </div>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="invertCheck" /> Light background (Invert)</label>
+        <label class="check"><input type="checkbox" id="trimCheck" checked /> Trim dark borders</label>
+        <div class="pills">
+          <button type="button" class="pill" id="zoomOutBtn">-</button>
+          <button type="button" class="pill" id="zoomResetBtn">Fit 100%</button>
+          <button type="button" class="pill" id="zoomInBtn">+</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls" id="controls">
+      <label class="btn">Change photo<input type="file" id="photoInput" accept="image/*" hidden /></label>
+      <button class="btn" id="tuneBtn" type="button">Detail &amp; Tune</button>
+      <button class="btn" id="replayBtn" type="button">Replay</button>
+      <button class="btn" id="saveBtn" type="button">Save HD PNG</button>
+      <span class="hint" id="gridInfo">cursor / finger ghumao (scatter + glow) · scroll/pinch se zoom</span>
+    </div>
+  </div>
+
+<script>
+// Color ASCII Portrait — HiDPI, high-density, progressive downsample + unsharp mask,
+// smooth settled offscreen cache + dirty-grid cursor repel, zoom/pan, and HD PNG export.
+
+const canvas = document.getElementById("wallpaper");
+const ctx = canvas.getContext("2d");
+const startScreen = document.getElementById("startScreen");
+const hud = document.getElementById("hud");
+const tunePanel = document.getElementById("tunePanel");
+const tuneBtn = document.getElementById("tuneBtn");
+
+const colsRange = document.getElementById("colsRange");
+const colsVal = document.getElementById("colsVal");
+const brightRange = document.getElementById("brightRange");
+const brightVal = document.getElementById("brightVal");
+const sharpRange = document.getElementById("sharpRange");
+const sharpVal = document.getElementById("sharpVal");
+const invertCheck = document.getElementById("invertCheck");
+const trimCheck = document.getElementById("trimCheck");
+const gridInfo = document.getElementById("gridInfo");
+
+// Density-calibrated ramps (measured monospace ink weights, no '-'/'=' striping in default)
+const RAMPS = {
+  detailed: " .,:;*r+cxsitoaeomOM8#B&Q@",
+  classic:  " .:-=+*#%@",
+  blocks:   " ░▒▓█",
+  bw:       " .,:;*r+cxsitoaeomOM8#B&Q@",
+};
+
+const INK_WEIGHTS = {
+  " ": 0.00, ".": 0.12, ",": 0.20, ":": 0.20, ";": 0.28, "-": 0.18,
+  "=": 0.42, "+": 0.42, "*": 0.36, "r": 0.40, "c": 0.46, "x": 0.48,
+  "s": 0.51, "i": 0.52, "t": 0.55, "o": 0.59, "a": 0.65, "e": 0.66,
+  "m": 0.69, "O": 0.74, "M": 0.76, "8": 0.80, "#": 0.82, "%": 0.82,
+  "B": 0.86, "&": 0.88, "Q": 0.91, "@": 1.00,
+  "░": 0.32, "▒": 0.56, "▓": 0.80, "█": 1.00,
+};
+
+const MONO_FONT = 'ui-monospace, "DejaVu Sans Mono", Consolas, "Courier New", monospace';
+const ASSEMBLE_MS = 2800;
+const REPEL_RADIUS = 110;
+const REPEL_FORCE = 34;
+
+// Default pixel density: higher baseline for crisp portraits on both phone & laptop
+const isSmallScreen = Math.min(window.innerWidth, window.innerHeight) < 560;
+const state = {
+  cols: isSmallScreen ? 210 : 280,
+  brightness: 1.05,
+  sharpness: 0.45,
+  mode: "detailed",
+  invert: false,
+  trim: true,
+};
+colsRange.value = String(state.cols);
+colsVal.textContent = `${state.cols} cols`;
+
+let dpr = 1;
+let cells = [];
+let cellLookup = []; // cols * rows index -> cell or null for O(1) cursor neighborhood lookup
+let activeCells = new Set();
+let grid = { cols: 0, rows: 0, charW: 4, charH: 8, x0: 0, y0: 0, fontPx: 7, portraitW: 0, portraitH: 0 };
+let view = { zoom: 1, panX: 0, panY: 0 };
+let startTime = 0;
+let settled = false;
+let rafId = null;
+let currentImg = null;
+let currentUrl = null;
+
+// Offscreen canvases:
+// 1) portraitCanvas: full ultra-crisp ASCII render (used for settled blit, zoom & Save HD PNG)
+// 2) settledCanvas: display-sized buffer accumulating landed chars during assembly animation
+let portraitCanvas = document.createElement("canvas");
+let portraitCtx = portraitCanvas.getContext("2d");
+let portraitMeta = { charW: 6, charH: 11, fontPx: 10, scale: 1 };
+
+let settledCanvas = document.createElement("canvas");
+let settledCtx = settledCanvas.getContext("2d");
+
+const mouse = { x: -9999, y: -9999, active: false, dragging: false, lastX: 0, lastY: 0 };
+const pointers = new Map();
+let pinchStartDist = 0;
+let pinchStartZoom = 1;
+
+function resizeCanvas() {
+  dpr = Math.min(window.devicePixelRatio || 1, 3);
+  canvas.width = Math.max(1, Math.round(window.innerWidth * dpr));
+  canvas.height = Math.max(1, Math.round(window.innerHeight * dpr));
+}
+resizeCanvas();
+
+function wakeLoop() {
+  if (rafId === null) {
+    rafId = requestAnimationFrame(draw);
+  }
+}
+
+function clampView() {
+  if (view.zoom <= 1) {
+    view.zoom = 1;
+    view.panX = 0;
+    view.panY = 0;
+    return;
+  }
+  const maxPanX = (canvas.width * (view.zoom - 1)) / 2 + canvas.width * 0.2;
+  const maxPanY = (canvas.height * (view.zoom - 1)) / 2 + canvas.height * 0.2;
+  view.panX = Math.max(-maxPanX, Math.min(maxPanX, view.panX));
+  view.panY = Math.max(-maxPanY, Math.min(maxPanY, view.panY));
+}
+
+function setZoom(nextZoom, anchorX = canvas.width / 2, anchorY = canvas.height / 2) {
+  const clamped = Math.max(1, Math.min(5, nextZoom));
+  if (clamped === view.zoom) return;
+  const ratio = clamped / view.zoom;
+  const cx = canvas.width / 2;
+  const cy = canvas.height / 2;
+  view.panX = (anchorX - cx) * (1 - ratio) + view.panX * ratio;
+  view.panY = (anchorY - cy) * (1 - ratio) + view.panY * ratio;
+  view.zoom = clamped;
+  clampView();
+  document.getElementById("zoomResetBtn").textContent = view.zoom === 1 ? "Fit 100%" : `${Math.round(view.zoom * 100)}%`;
+  wakeLoop();
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  pointers.set(e.pointerId, { x: e.clientX * dpr, y: e.clientY * dpr });
+  if (pointers.size === 2) {
+    const [a, b] = Array.from(pointers.values());
+    pinchStartDist = Math.hypot(a.x - b.x, a.y - b.y);
+    pinchStartZoom = view.zoom;
+    mouse.active = false;
+  } else if (pointers.size === 1) {
+    mouse.x = e.clientX * dpr;
+    mouse.y = e.clientY * dpr;
+    mouse.lastX = mouse.x;
+    mouse.lastY = mouse.y;
+    mouse.dragging = view.zoom > 1;
+    mouse.active = !mouse.dragging;
+  }
+  wakeLoop();
+});
+
+window.addEventListener("pointermove", (e) => {
+  const px = e.clientX * dpr;
+  const py = e.clientY * dpr;
+  if (pointers.has(e.pointerId)) {
+    pointers.set(e.pointerId, { x: px, y: py });
+  }
+  if (pointers.size === 2) {
+    const [a, b] = Array.from(pointers.values());
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchStartDist > 10) {
+      setZoom(pinchStartZoom * (dist / pinchStartDist), (a.x + b.x) / 2, (a.y + b.y) / 2);
+    }
+    return;
+  }
+  if (mouse.dragging && view.zoom > 1) {
+    view.panX += px - mouse.lastX;
+    view.panY += py - mouse.lastY;
+    mouse.lastX = px;
+    mouse.lastY = py;
+    clampView();
+    wakeLoop();
+    return;
+  }
+  mouse.x = px;
+  mouse.y = py;
+  mouse.active = true;
+  wakeLoop();
+});
+
+function releasePointer(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinchStartDist = 0;
+  if (pointers.size === 0) mouse.dragging = false;
+  if (e.pointerType === "touch") mouse.active = false;
+}
+window.addEventListener("pointerup", releasePointer);
+window.addEventListener("pointercancel", releasePointer);
+document.addEventListener("mouseleave", () => { mouse.active = false; });
+
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+  setZoom(view.zoom * factor, e.clientX * dpr, e.clientY * dpr);
+}, { passive: false });
+
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  resizeCanvas();
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (currentImg) buildFromImage(currentImg, { animate: false });
+  }, 220);
+});
+
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+function clamp255(v) { return v < 0 ? 0 : (v > 255 ? 255 : Math.round(v)); }
+
+function measureFontAspect(fontPx) {
+  const probe = settledCtx;
+  probe.font = `${fontPx}px ${MONO_FONT}`;
+  const w = probe.measureText("M").width || fontPx * 0.6;
+  const h = fontPx * 0.98;
+  return { charW: w, charH: h, ratio: w / h };
+}
+
+function detectSubjectCrop(img) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (!state.trim) return { sx: 0, sy: 0, sw: w, sh: h };
+
+  const probeW = Math.min(240, w);
+  const probeH = Math.max(1, Math.round(probeW * (h / w)));
+  const c = document.createElement("canvas");
+  c.width = probeW; c.height = probeH;
+  const cx = c.getContext("2d", { willReadFrequently: true });
+  cx.fillStyle = "#000";
+  cx.fillRect(0, 0, probeW, probeH);
+  cx.drawImage(img, 0, 0, probeW, probeH);
+  const data = cx.getImageData(0, 0, probeW, probeH).data;
+
+  let minX = probeW, maxX = -1, minY = probeH, maxY = -1;
+  for (let y = 0; y < probeH; y++) {
+    for (let x = 0; x < probeW; x++) {
+      const i = (y * probeW + x) * 4;
+      const lum = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      if (lum > 14) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX <= minX || maxY <= minY) return { sx: 0, sy: 0, sw: w, sh: h };
+  const padX = Math.max(2, Math.round(probeW * 0.02));
+  const padY = Math.max(2, Math.round(probeH * 0.02));
+  minX = Math.max(0, minX - padX);
+  maxX = Math.min(probeW - 1, maxX + padX);
+  minY = Math.max(0, minY - padY);
+  maxY = Math.min(probeH - 1, maxY + padY);
+
+  const sx = Math.floor((minX / probeW) * w);
+  const sy = Math.floor((minY / probeH) * h);
+  const sw = Math.max(1, Math.ceil(((maxX - minX + 1) / probeW) * w));
+  const sh = Math.max(1, Math.ceil(((maxY - minY + 1) / probeH) * h));
+  return { sx, sy, sw: Math.min(w - sx, sw), sh: Math.min(h - sy, sh) };
+}
+
+function progressiveSample(img, crop, targetW, targetH) {
+  // Multi-step high-quality downsampling prevents jagged edges & moire from 12MP photos
+  let curW = crop.sw;
+  let curH = crop.sh;
+
+  let src = document.createElement("canvas");
+  let sctx = src.getContext("2d");
+
+  if (curW > targetW * 2 || curH > targetH * 2) {
+    let nextW = Math.max(targetW, Math.round(curW * 0.5));
+    let nextH = Math.max(targetH, Math.round(curH * 0.5));
+    src.width = nextW; src.height = nextH;
+    sctx.fillStyle = "#000";
+    sctx.fillRect(0, 0, nextW, nextH);
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = "high";
+    sctx.drawImage(img, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, nextW, nextH);
+    curW = nextW; curH = nextH;
+
+    while (curW * 0.5 > targetW && curH * 0.5 > targetH) {
+      nextW = Math.max(targetW, Math.round(curW * 0.5));
+      nextH = Math.max(targetH, Math.round(curH * 0.5));
+      const tmp = document.createElement("canvas");
+      tmp.width = nextW; tmp.height = nextH;
+      const tctx = tmp.getContext("2d");
+      tctx.imageSmoothingEnabled = true;
+      tctx.imageSmoothingQuality = "high";
+      tctx.drawImage(src, 0, 0, curW, curH, 0, 0, nextW, nextH);
+      src = tmp; sctx = tctx;
+      curW = nextW; curH = nextH;
+    }
+  } else {
+    src.width = curW; src.height = curH;
+    sctx.fillStyle = "#000";
+    sctx.fillRect(0, 0, curW, curH);
+    sctx.drawImage(img, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, curW, curH);
+  }
+
+  const out = document.createElement("canvas");
+  out.width = targetW; out.height = targetH;
+  const octx = out.getContext("2d", { willReadFrequently: true });
+  octx.fillStyle = "#000";
+  octx.fillRect(0, 0, targetW, targetH);
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = "high";
+  octx.drawImage(src, 0, 0, curW, curH, 0, 0, targetW, targetH);
+  return octx.getImageData(0, 0, targetW, targetH).data;
+}
+
+function sharpenRGBA(data, w, h, amount) {
+  if (amount <= 0.01) return data;
+  const out = new Uint8ClampedArray(data.length);
+  const k = amount * 1.1; // unsharp strength
+  for (let y = 0; y < h; y++) {
+    const ym = Math.max(0, y - 1);
+    const yp = Math.min(h - 1, y + 1);
+    for (let x = 0; x < w; x++) {
+      const xm = Math.max(0, x - 1);
+      const xp = Math.min(w - 1, x + 1);
+      const i = (y * w + x) * 4;
+      const iN = (ym * w + x) * 4;
+      const iS = (yp * w + x) * 4;
+      const iW = (y * w + xm) * 4;
+      const iE = (y * w + xp) * 4;
+      for (let ch = 0; ch < 3; ch++) {
+        const blur = (data[iN + ch] + data[iS + ch] + data[iW + ch] + data[iE + ch]) * 0.25;
+        out[i + ch] = clamp255(data[i + ch] + (data[i + ch] - blur) * k);
+      }
+      out[i + 3] = 255;
+    }
+  }
+  return out;
+}
+
+function vividColor(r, g, b, weight, brightnessScale) {
+  const avg = (r + g + b) / 3;
+  const satR = avg + (r - avg) * 1.28;
+  const satG = avg + (g - avg) * 1.28;
+  const satB = avg + (b - avg) * 1.28;
+
+  // Compensate sparse glyph ink weight so faces don't turn dark & muddy
+  const gain = (1.0 / (0.55 + 0.45 * Math.max(0.15, weight))) * brightnessScale;
+  let rr = satR * gain;
+  let gg = satG * gain;
+  let bb = satB * gain;
+  const peak = Math.max(rr, gg, bb);
+  if (peak > 255) {
+    const s = 255 / peak;
+    rr *= s; gg *= s; bb *= s;
+  }
+  return [clamp255(rr), clamp255(gg), clamp255(bb)];
+}
+
+function bakePortraitCanvas() {
+  // Bake ultra-crisp full portrait onto offscreen canvas (>= 11px glyphs so zoom & Save HD PNG are crystal clear)
+  const hiFontPx = Math.max(11, Math.round(grid.fontPx));
+  const m = measureFontAspect(hiFontPx);
+  const pad = 16;
+  const w = Math.max(1, Math.round(grid.cols * m.charW + pad * 2));
+  const h = Math.max(1, Math.round(grid.rows * m.charH + pad * 2));
+
+  portraitCanvas.width = w;
+  portraitCanvas.height = h;
+  portraitMeta = { charW: m.charW, charH: m.charH, fontPx: hiFontPx, pad };
+
+  portraitCtx.fillStyle = "#000";
+  portraitCtx.fillRect(0, 0, w, h);
+  portraitCtx.font = `${hiFontPx}px ${MONO_FONT}`;
+  portraitCtx.textBaseline = "top";
+
+  for (const cell of cells) {
+    portraitCtx.fillStyle = cell.rgb;
+    portraitCtx.fillText(cell.ch, pad + cell.col * m.charW, pad + cell.row * m.charH);
+  }
+}
+
+function buildFromImage(img, { animate = true } = {}) {
+  currentImg = img;
+  const crop = detectSubjectCrop(img);
+  const aspect = crop.sh / crop.sw;
+
+  const ref = measureFontAspect(20);
+  const cols = state.cols;
+  const rows = Math.max(24, Math.round(cols * aspect * ref.ratio));
+
+  // Fit portrait cleanly in physical viewport leaving space for bottom HUD
+  const availW = canvas.width * 0.96;
+  const availH = canvas.height * 0.87;
+  const cellH = Math.min(availW / (cols * ref.ratio), availH / rows);
+  const charW = cellH * ref.ratio;
+  const fontPx = cellH / 0.98;
+
+  const rawData = progressiveSample(img, crop, cols, rows);
+  const data = sharpenRGBA(rawData, cols, rows, state.sharpness);
+
+  const baseRamp = RAMPS[state.mode] || RAMPS.detailed;
+  const ramp = state.invert ? baseRamp.split("").reverse().join("") : baseRamp;
+  const isBW = state.mode === "bw";
+  const rLen = ramp.length;
+
+  const out = [];
+  const lookup = new Array(cols * rows).fill(null);
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = (r * cols + c) * 4;
+      const red = data[idx];
+      const green = data[idx + 1];
+      const blue = data[idx + 2];
+
+      let lum = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      lum = Math.max(0, Math.min(255, (lum - 128) * 1.18 + 128));
+
+      if (!state.invert && lum < 11) continue;
+
+      const lifted = Math.pow((lum / 255) * state.brightness, 0.84) * 255;
+      let charIdx;
+      if (state.invert) {
+        charIdx = Math.min(rLen - 1, Math.floor((Math.min(255, lifted) * rLen) / 256));
+      } else {
+        const norm = Math.max(0, (Math.min(255, lifted) - 10) / 245);
+        charIdx = Math.max(1, Math.min(rLen - 1, 1 + Math.floor(norm * (rLen - 1.001))));
+      }
+      const ch = ramp[charIdx];
+      if (ch === " ") continue;
+
+      let R, G, B;
+      if (isBW) {
+        const v = clamp255(Math.min(255, lifted * 1.05));
+        R = v; G = v; B = v;
+      } else {
+        const weight = INK_WEIGHTS[ch] ?? (charIdx / Math.max(1, rLen - 1));
+        [R, G, B] = vividColor(red, green, blue, weight, state.brightness);
+      }
+
+      const angle = Math.random() * Math.PI * 2;
+      const dist = (90 + Math.random() * 240) * dpr;
+      const cell = {
+        ch, col: c, row: r, lum,
+        R, G, B,
+        rgb: `rgb(${R},${G},${B})`,
+        delay: (r / rows) * 0.55 + Math.random() * 0.2,
+        ox: Math.cos(angle) * dist,
+        oy: Math.sin(angle) * dist,
+        rx: 0, ry: 0,
+        settled: !animate,
+      };
+      out.push(cell);
+      lookup[r * cols + c] = cell;
+    }
+  }
+
+  const portraitW = cols * charW;
+  const portraitH = rows * cellH;
+  grid = {
+    cols, rows, charW, charH: cellH, fontPx, portraitW, portraitH,
+    x0: (canvas.width - portraitW) / 2,
+    y0: Math.max(canvas.height * 0.03, (canvas.height * 0.90 - portraitH) / 2),
+  };
+  cells = out;
+  cellLookup = lookup;
+  activeCells = new Set();
+
+  bakePortraitCanvas();
+
+  settledCanvas.width = canvas.width;
+  settledCanvas.height = canvas.height;
+  settledCtx.fillStyle = "#000";
+  settledCtx.fillRect(0, 0, settledCanvas.width, settledCanvas.height);
+
+  settled = !animate;
+  startTime = animate ? performance.now() : 0;
+  gridInfo.textContent = `${cols} × ${rows} chars (${out.length.toLocaleString()} px) · cursor/finger ghumao · scroll/pinch zoom`;
+
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  wakeLoop();
+}
+
+function drawPortraitBlit() {
+  const cx = canvas.width / 2;
+  const cy = canvas.height / 2;
+  const p = portraitMeta;
+  const padScaleX = grid.portraitW / (grid.cols * p.charW);
+  const padScaleY = grid.portraitH / (grid.rows * p.charH);
+
+  ctx.save();
+  ctx.translate(cx + view.panX, cy + view.panY);
+  ctx.scale(view.zoom, view.zoom);
+  ctx.translate(-cx, -cy);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(
+    portraitCanvas,
+    p.pad, p.pad, grid.cols * p.charW, grid.rows * p.charH,
+    grid.x0, grid.y0, grid.cols * p.charW * padScaleX, grid.rows * p.charH * padScaleY
+  );
+  ctx.restore();
+}
+
+function screenToPortrait(sx, sy) {
+  const cx = canvas.width / 2;
+  const cy = canvas.height / 2;
+  return {
+    x: (sx - cx - view.panX) / view.zoom + cx,
+    y: (sy - cy - view.panY) / view.zoom + cy,
+  };
+}
+
+function draw(now) {
+  rafId = null;
+
+  if (!settled) {
+    const t = Math.min(1, (now - startTime) / ASSEMBLE_MS);
+
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Prepare display-sized glyph font for landing onto settledCanvas
+    const drawFontPx = Math.max(3, grid.fontPx);
+    settledCtx.font = `${drawFontPx}px ${MONO_FONT}`;
+    settledCtx.textBaseline = "top";
+    ctx.font = `${drawFontPx}px ${MONO_FONT}`;
+    ctx.textBaseline = "top";
+
+    const useRectFallback = drawFontPx < 4.5;
+    let allSettled = t >= 1;
+
+    // Bake newly landed cells once onto settledCanvas, draw only currently flying cells
+    const flying = [];
+    for (let i = 0; i < cells.length; i++) {
+      const cell = cells[i];
+      if (cell.settled) continue;
+      const local = Math.max(0, Math.min(1, (t - cell.delay) / 0.3));
+      if (local <= 0) { allSettled = false; continue; }
+      if (local >= 1) {
+        cell.settled = true;
+        const hx = grid.x0 + cell.col * grid.charW;
+        const hy = grid.y0 + cell.row * grid.charH;
+        settledCtx.fillStyle = cell.rgb;
+        if (useRectFallback) {
+          settledCtx.fillRect(hx, hy, Math.max(1.2, grid.charW * 0.85), Math.max(1.2, grid.charH * 0.85));
+        } else {
+          settledCtx.fillText(cell.ch, hx, hy);
+        }
+      } else {
+        allSettled = false;
+        flying.push(cell);
+      }
+    }
+
+    ctx.drawImage(settledCanvas, 0, 0);
+
+    // If too many flying particles on ultra-high detail, stride slightly in mid-air only
+    const stride = flying.length > 18000 ? Math.ceil(flying.length / 18000) : 1;
+    for (let i = 0; i < flying.length; i += stride) {
+      const cell = flying[i];
+      const local = Math.max(0, Math.min(1, (t - cell.delay) / 0.3));
+      const e = easeOutCubic(local);
+      const x = grid.x0 + cell.col * grid.charW + cell.ox * (1 - e);
+      const y = grid.y0 + cell.row * grid.charH + cell.oy * (1 - e);
+      ctx.globalAlpha = Math.min(1, 0.3 + 0.7 * e);
+      ctx.fillStyle = cell.rgb;
+      if (useRectFallback) {
+        ctx.fillRect(x, y, Math.max(1.5, grid.charW * 0.9), Math.max(1.5, grid.charH * 0.9));
+      } else {
+        ctx.fillText(cell.ch, x, y);
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    if (allSettled) {
+      settled = true;
+      draw(now);
+      return;
+    }
+    rafId = requestAnimationFrame(draw);
+    return;
+  }
+
+  // Settled state: fast blit of ultra-crisp portraitCanvas + O(1) dirty-grid cursor repel
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawPortraitBlit();
+
+  const radius = REPEL_RADIUS * dpr;
+  const pMouse = screenToPortrait(mouse.x, mouse.y);
+
+  if (mouse.active) {
+    const cMin = Math.max(0, Math.floor((pMouse.x - radius - grid.x0) / grid.charW));
+    const cMax = Math.min(grid.cols - 1, Math.ceil((pMouse.x + radius - grid.x0) / grid.charW));
+    const rMin = Math.max(0, Math.floor((pMouse.y - radius - grid.y0) / grid.charH));
+    const rMax = Math.min(grid.rows - 1, Math.ceil((pMouse.y + radius - grid.y0) / grid.charH));
+    for (let r = rMin; r <= rMax; r++) {
+      const rowOffset = r * grid.cols;
+      for (let c = cMin; c <= cMax; c++) {
+        const cell = cellLookup[rowOffset + c];
+        if (cell) activeCells.add(cell);
+      }
+    }
+  }
+
+  if (activeCells.size > 0) {
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    ctx.save();
+    ctx.translate(cx + view.panX, cy + view.panY);
+    ctx.scale(view.zoom, view.zoom);
+    ctx.translate(-cx, -cy);
+
+    const drawFontPx = Math.max(2, grid.fontPx);
+    ctx.font = `${drawFontPx}px ${MONO_FONT}`;
+    ctx.textBaseline = "top";
+
+    const r2Max = radius * radius;
+    const forceMax = REPEL_FORCE * dpr;
+    const toDraw = [];
+
+    for (const cell of activeCells) {
+      const hx = grid.x0 + cell.col * grid.charW;
+      const hy = grid.y0 + cell.row * grid.charH;
+      let targetRX = 0, targetRY = 0, glow = 0;
+      if (mouse.active) {
+        const dx = hx - pMouse.x;
+        const dy = hy - pMouse.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < r2Max && d2 > 0.01) {
+          const d = Math.sqrt(d2);
+          const f = (1 - d / radius) * forceMax;
+          targetRX = (dx / d) * f;
+          targetRY = (dy / d) * f;
+          glow = 1 - d / radius;
+        }
+      }
+      cell.rx += (targetRX - cell.rx) * 0.22;
+      cell.ry += (targetRY - cell.ry) * 0.22;
+
+      if (!mouse.active && Math.abs(cell.rx) < 0.15 && Math.abs(cell.ry) < 0.15) {
+        cell.rx = 0; cell.ry = 0;
+        activeCells.delete(cell);
+      } else if (glow === 0 && Math.abs(cell.rx) < 0.15 && Math.abs(cell.ry) < 0.15) {
+        cell.rx = 0; cell.ry = 0;
+        activeCells.delete(cell);
+      } else {
+        toDraw.push({ cell, hx, hy, glow });
+      }
+    }
+
+    // Clear home slots first, then draw displaced glowing characters
+    ctx.fillStyle = "#000";
+    for (const item of toDraw) {
+      ctx.fillRect(item.hx - 0.5, item.hy - 0.5, grid.charW + 1, grid.charH + 1);
+    }
+    for (const { cell, hx, hy, glow } of toDraw) {
+      const boost = 1 + glow * 0.65;
+      ctx.fillStyle = glow > 0.05
+        ? `rgb(${clamp255(cell.R * boost)},${clamp255(cell.G * boost)},${clamp255(cell.B * boost)})`
+        : cell.rgb;
+      ctx.fillText(cell.ch, hx + cell.rx, hy + cell.ry);
+    }
+    ctx.restore();
+
+    if (activeCells.size > 0 || mouse.active) {
+      rafId = requestAnimationFrame(draw);
+    }
+  }
+}
+
+function loadFile(file) {
+  if (!file || !file.type.startsWith("image/")) return;
+  if (currentUrl) URL.revokeObjectURL(currentUrl);
+  currentUrl = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    startScreen.style.display = "none";
+    canvas.style.display = "block";
+    hud.style.display = "flex";
+    view = { zoom: 1, panX: 0, panY: 0 };
+    document.getElementById("zoomResetBtn").textContent = "Fit 100%";
+    resizeCanvas();
+    buildFromImage(img, { animate: true });
+  };
+  img.src = currentUrl;
+}
+
+function rebuild({ animate = false } = {}) {
+  if (currentImg) buildFromImage(currentImg, { animate });
+}
+
+let rebuildTimer = null;
+function scheduleRebuild() {
+  clearTimeout(rebuildTimer);
+  rebuildTimer = setTimeout(() => rebuild({ animate: false }), 120);
+}
+
+colsRange.addEventListener("input", () => {
+  state.cols = Number(colsRange.value);
+  colsVal.textContent = `${state.cols} cols`;
+  scheduleRebuild();
+});
+colsRange.addEventListener("change", () => { clearTimeout(rebuildTimer); rebuild({ animate: false }); });
+
+brightRange.addEventListener("input", () => {
+  state.brightness = Number(brightRange.value);
+  brightVal.textContent = `${state.brightness.toFixed(2)}x`;
+  scheduleRebuild();
+});
+brightRange.addEventListener("change", () => { clearTimeout(rebuildTimer); rebuild({ animate: false }); });
+
+sharpRange.addEventListener("input", () => {
+  state.sharpness = Number(sharpRange.value) / 100;
+  sharpVal.textContent = `${sharpRange.value}%`;
+  scheduleRebuild();
+});
+sharpRange.addEventListener("change", () => { clearTimeout(rebuildTimer); rebuild({ animate: false }); });
+
+invertCheck.addEventListener("change", () => {
+  state.invert = invertCheck.checked;
+  rebuild({ animate: false });
+});
+trimCheck.addEventListener("change", () => {
+  state.trim = trimCheck.checked;
+  rebuild({ animate: false });
+});
+
+document.getElementById("modePills").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-mode]");
+  if (!btn) return;
+  state.mode = btn.dataset.mode;
+  document.querySelectorAll("#modePills .pill").forEach((p) => p.classList.toggle("active", p === btn));
+  rebuild({ animate: false });
+});
+
+tuneBtn.addEventListener("click", () => {
+  const open = tunePanel.classList.toggle("open");
+  tuneBtn.classList.toggle("active", open);
+});
+
+document.getElementById("zoomInBtn").addEventListener("click", () => setZoom(view.zoom * 1.35));
+document.getElementById("zoomOutBtn").addEventListener("click", () => setZoom(view.zoom / 1.35));
+document.getElementById("zoomResetBtn").addEventListener("click", () => setZoom(1));
+
+document.getElementById("startInput").addEventListener("change", (e) => loadFile(e.target.files[0]));
+document.getElementById("photoInput").addEventListener("change", (e) => loadFile(e.target.files[0]));
+document.getElementById("replayBtn").addEventListener("click", () => rebuild({ animate: true }));
+
+document.getElementById("saveBtn").addEventListener("click", () => {
+  if (!currentImg) return;
+  // Export crisp ultra-high-res portraitCanvas (independent of screen size!)
+  const a = document.createElement("a");
+  a.download = `color-ascii-portrait-${grid.cols}px.png`;
+  a.href = portraitCanvas.toDataURL("image/png");
+  a.click();
+});
+
+window.addEventListener("dragover", (e) => { e.preventDefault(); startScreen.classList.add("dragging"); });
+window.addEventListener("dragleave", () => startScreen.classList.remove("dragging"));
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  startScreen.classList.remove("dragging");
+  loadFile(e.dataTransfer.files[0]);
+});
+</script>
+</body>
+</html>
